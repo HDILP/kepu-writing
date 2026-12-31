@@ -1,0 +1,19 @@
+{
+  "name": "kepu-writing",
+  "description": "把一个产品、技术、理论、现象或论文讲给外行听的中文科普写作 Skill。",
+  "owner": {
+    "name": "HDILP"
+  },
+  "plugins": [
+    {
+      "name": "kepu-writing",
+      "description": "科普写作。取证、定深度档、术语给一句人话、类比写清失效处，写完用脚本清掉模型腔。",
+      "version": "0.1.0",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./kepu-writing"
+      ]
+    }
+  ]
+}
