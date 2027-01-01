@@ -363,7 +363,7 @@ QUANTITY_PATTERN = re.compile(
     r"\d+(?:\.\d+)?\s?(?:TB|GB|MB|KB|纳米|纳秒|毫秒|微秒|秒|转|圈|英寸|毫米|厘米|公里|倍|%)"
 )
 
-RESEARCH_TRACE_MARKERS = ("翻了", "查了", "检索", "对了一遍", "核对了一遍", "找了一遍")
+RESEARCH_TRACE_MARKERS = ("翻了", "查了", "读了", "检索", "对了一遍", "核对了一遍", "找了一遍")
 
 # 0.3.0 新增。厂商和行业动态检查看题目，题目由 --topic 传入。
 BRAND_TERMS = (
