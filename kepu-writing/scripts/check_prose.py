@@ -300,6 +300,71 @@ FORMULA_GLOSS_MARKERS = (
     "算下来",
 )
 
+# 0.2.0 新增的四项硬检查和两项提醒，规则见 references/revision.md 第八遍。
+# 一句话里两处以上比较级判失败。更新、更换、更正、更改、更替、更迭、更是不算比较级。
+COMPARATIVE_PATTERN = re.compile(r"更(?![新换正改替迭是])[\u4e00-\u9fff]{1,3}")
+
+HEARING_SETUP_WORDS = ("听着", "听起来", "听上去", "看着", "看起来", "看上去", "瞧着")
+HEARING_NOUNS = ("名字", "说法", "名词", "术语", "概念", "标题", "这词")
+HEARING_NASTY_WORDS = ("玄", "复杂", "高大上", "唬人", "吓人", "难懂", "拗口", "陌生")
+HEARING_PAYOFF_WORDS = ("其实", "实际", "只是", "功能只有", "没那么")
+
+_HEARING_SETUP = (
+    "(?:"
+    + "|".join(re.escape(word) for word in HEARING_SETUP_WORDS)
+    + ")|(?:"
+    + "|".join(re.escape(word) for word in HEARING_NOUNS)
+    + r")[^，。！？\n]{0,8}(?:"
+    + "|".join(re.escape(word) for word in HEARING_NASTY_WORDS)
+    + ")"
+)
+
+_HEARING_PAYOFF = "|".join(re.escape(word) for word in HEARING_PAYOFF_WORDS)
+
+HEARING_PIVOT_PATTERN = re.compile(
+    rf"(?:{_HEARING_SETUP})[^。！？\n]{{0,24}}?[，,][^。！？\n]{{0,14}}?(?:{_HEARING_PAYOFF})"
+)
+
+CONVERSION_MARKERS = (
+    "也就是",
+    "也就是说",
+    "意思是",
+    "指的是",
+    "相当于",
+    "换成人话",
+    "简单说",
+    "读作",
+    "全称",
+)
+
+ATTRIBUTION_MARKERS = (
+    "综述",
+    "论文",
+    "规格表",
+    "新闻稿",
+    "财报",
+    "课程材料",
+    "采访",
+    "原帖",
+    "路线图",
+    "论文集",
+    "公告",
+    "报告",
+    "文档",
+    "提到",
+    "指出",
+    "写着",
+    "写明",
+    "给出的例子",
+    "的说法",
+)
+
+QUANTITY_PATTERN = re.compile(
+    r"\d+(?:\.\d+)?\s?(?:TB|GB|MB|KB|纳米|纳秒|毫秒|微秒|秒|转|圈|英寸|毫米|厘米|公里|倍|%)"
+)
+
+RESEARCH_TRACE_MARKERS = ("翻了", "查了", "检索", "对了一遍", "核对了一遍", "找了一遍")
+
 @dataclass
 class Paragraph:
     position: int
@@ -558,6 +623,80 @@ def bare_formulas(text: str, window: int = 160):
         if not any(marker in tail for marker in FORMULA_GLOSS_MARKERS):
             hits.append(match)
     return hits
+
+
+
+def sentence_spans(text: str):
+    """句子的起始位置和内容。"""
+
+    return [
+        (match.start(), match.group())
+        for match in re.finditer(r"[^。！？!?\n]+(?:[。！？!?]|$)", text)
+    ]
+
+
+def comparative_pileups(text: str):
+    """一句话里出现两处以上比较级。"""
+
+    hits = []
+    for start, sentence in sentence_spans(text):
+        found = [match.group() for match in COMPARATIVE_PATTERN.finditer(sentence)]
+        if len(found) >= 2:
+            hits.append((start, found))
+    return hits
+
+
+def conversion_overloads(text: str):
+    """一句话里换算两次以上。"""
+
+    hits = []
+    for start, sentence in sentence_spans(text):
+        found = [term for _, term in non_overlapping_terms(sentence, CONVERSION_MARKERS)]
+        if len(found) >= 2:
+            hits.append((start, found))
+    return hits
+
+
+def attribution_overloads(text: str, gap: int = 12):
+    """同一段里挂两处以上来源。相邻的标记算一处，“规格表写着”只算一次。"""
+
+    hits = []
+    for start, _, block in paragraph_spans(text):
+        clusters = []
+        last_end = None
+        for position, term in non_overlapping_terms(block, ATTRIBUTION_MARKERS):
+            if last_end is not None and position - last_end <= gap:
+                clusters[-1].append(term)
+            else:
+                clusters.append([term])
+            last_end = position + len(term)
+        if len(clusters) >= 2:
+            hits.append((start, [cluster[0] for cluster in clusters]))
+    return hits
+
+
+def repeated_quantities(text: str, limit: int = 3):
+    """带单位的数字重复三次以上。"""
+
+    counts = collections.Counter()
+    first = {}
+    for match in QUANTITY_PATTERN.finditer(text):
+        token = re.sub(r"\s+", "", match.group())
+        counts[token] += 1
+        first.setdefault(token, match.start())
+    return [(token, count, first[token]) for token, count in counts.items() if count >= limit]
+
+
+def research_trace_before_heading(text: str):
+    """检索痕迹出现在第一个小标题之前。"""
+
+    heading = re.search(r"^#{2,6}\s", text, re.MULTILINE)
+    head = text[: heading.start()] if heading else text
+    for marker in RESEARCH_TRACE_MARKERS:
+        index = head.find(marker)
+        if index >= 0:
+            return index, marker
+    return None
 
 
 def read_text(path: str) -> str:
@@ -857,6 +996,49 @@ def main() -> int:
             f"“{excerpt(match.group(), 36)}”后面没有一句人话解释。"
         )
 
+    comparatives = comparative_pileups(unquoted)
+    for position, found in comparatives:
+        failures.append(
+            f"比较级堆叠，第 {line_number(text, position)} 行，一句里出现 {len(found)} 处"
+            f"“{'、'.join(found[:4])}”。留一处，其余改成具体差别。"
+        )
+
+    hearings = list(HEARING_PIVOT_PATTERN.finditer(unquoted))
+    for match in hearings:
+        failures.append(
+            f"听感翻案，第 {line_number(text, match.start())} 行，"
+            f"“{excerpt(match.group(), 40)}”。先立听感再推翻就改成正面陈述。"
+        )
+
+    conversions = conversion_overloads(unquoted)
+    for position, found in conversions:
+        failures.append(
+            f"一句多换算，第 {line_number(text, position)} 行，一句里出现 {len(found)} 处"
+            f"“{'、'.join(dict.fromkeys(found))}”。拆开，或者只留一个。"
+        )
+
+    attributions = attribution_overloads(unquoted)
+    for position, found in attributions:
+        failures.append(
+            f"来源过密，第 {line_number(text, position)} 行，一段里出现 {len(found)} 处归属"
+            f"“{'、'.join(dict.fromkeys(found))}”。只留最关键的一处，其余挪到文末来源。"
+        )
+
+    repeated = repeated_quantities(unquoted)
+    if repeated:
+        details = "、".join(f"{token} {count} 次" for token, count, _ in repeated[:6])
+        warnings.append(
+            f"带单位的数字重复三次以上。{details}。开头用过的数字，正文和结尾不再复述。"
+        )
+
+    trace = research_trace_before_heading(unquoted)
+    if trace:
+        position, marker = trace
+        warnings.append(
+            f"检索痕迹出现在第一个小标题之前，第 {line_number(text, position)} 行，"
+            f"“{marker}”。确认它没有挡在正文前面，定位之后最多一句。"
+        )
+
     print(f"汉字数 {total_han}")
     print(
         f"翻案句 {len(pivots)}，翻案腔变形 {len(semantic_pivots)}，"
@@ -865,7 +1047,9 @@ def main() -> int:
         f"模型路标 {len(road_signs)}，套话开头收尾 {len(template_frames)}，需辨语境词 {len(context_jargon_matches)}，"
         f"抒情词 {len(lyric_matches)}，洞察路标 {len(marker_matches)}，"
         f"长前置成分 {len(left_branches)}，重定语句 {len(dense_de)}，"
-        f"术语堆砌 {len(pileups)}，悬空类比 {len(analogies)}，裸公式 {len(formulas)}"
+        f"术语堆砌 {len(pileups)}，悬空类比 {len(analogies)}，裸公式 {len(formulas)}，"
+        f"比较级堆叠 {len(comparatives)}，听感翻案 {len(hearings)}，"
+        f"一句多换算 {len(conversions)}，来源过密 {len(attributions)}"
     )
 
     if failures:

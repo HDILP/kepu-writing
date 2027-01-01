@@ -142,6 +142,12 @@ class RuleSyncTests(unittest.TestCase):
             "类比触发词": self.checker.ANALOGY_TRIGGERS,
             "类比失效处": self.checker.ANALOGY_LIMIT_MARKERS,
             "公式人话": self.checker.FORMULA_GLOSS_MARKERS,
+            "听感铺垫": self.checker.HEARING_SETUP_WORDS,
+            "听感名词": self.checker.HEARING_NOUNS,
+            "听感形容词": self.checker.HEARING_NASTY_WORDS,
+            "听感推翻": self.checker.HEARING_PAYOFF_WORDS,
+            "换算标记": self.checker.CONVERSION_MARKERS,
+            "来源归属": self.checker.ATTRIBUTION_MARKERS,
         }
         for label, terms in groups.items():
             for term in terms:

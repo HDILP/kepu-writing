@@ -135,5 +135,64 @@ class ScienceRuleTests(unittest.TestCase):
         self.assertNotIn("裸公式，第", result.stdout)
 
 
+class StructureAndRhythmTests(unittest.TestCase):
+    def test_comparative_pileup_fails(self) -> None:
+        result = run_checker("这个改动让同样的面积能塞进更多晶粒，位可以写得更近，热稳定性也更好。\n")
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("比较级堆叠，第", result.stdout)
+
+    def test_single_comparative_passes(self) -> None:
+        result = run_checker("盘上的位越写越小，读头必须换一种更灵敏的测法。\n")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_hearing_pivot_fails(self) -> None:
+        result = run_checker("名字听着玄，功能只有一件，在写磁头正下方造一个几十纳米宽的热点。\n")
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("听感翻案，第", result.stdout)
+
+    def test_conversion_overload_fails(self) -> None:
+        result = run_checker(
+            "先用激光把盘面加热到 800 华氏度以上，也就是 400 多摄氏度，"
+            "时间不到 2 纳秒，也就是十亿分之二秒。\n"
+        )
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("一句多换算，第", result.stdout)
+
+    def test_attribution_overload_fails(self) -> None:
+        result = run_checker(
+            "华盛顿大学一份课程材料给出的例子是每圈 300 个伺服扇区。"
+            "加州大学伯克利分校 2004 年的一篇伺服论文提到，行业通常把跟踪误差控制在道宽的 10% 以内。\n"
+        )
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("来源过密，第", result.stdout)
+
+    def test_adjacent_attribution_counts_once(self) -> None:
+        result = run_checker(
+            "Exos M 30TB 的规格表写着平均延迟 4.16 毫秒，按 7200 转算就是等半圈的平均时间。\n"
+        )
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("来源过密，第", result.stdout)
+
+    def test_repeated_quantity_warns(self) -> None:
+        result = run_checker("开头说单盘容量 44TB。中间再说 44TB。结尾还说 44TB。\n")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("带单位的数字重复三次以上", result.stdout)
+
+    def test_research_trace_warns(self) -> None:
+        result = run_checker(
+            "动笔前，我翻了希捷和西部数据最近一年的公告。\n\n## 盘片\n\n盘片是一块铝合金做的圆片。\n"
+        )
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("检索痕迹出现在第一个小标题之前", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
