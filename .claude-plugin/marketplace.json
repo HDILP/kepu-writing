@@ -8,7 +8,7 @@
     {
       "name": "kepu-writing",
       "description": "科普写作。取证、定深度档、术语给一句人话、类比写清失效处，写完用脚本清掉模型腔。",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "source": "./",
       "strict": false,
       "skills": [

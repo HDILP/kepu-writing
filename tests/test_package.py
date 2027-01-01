@@ -148,11 +148,18 @@ class RuleSyncTests(unittest.TestCase):
             "听感推翻": self.checker.HEARING_PAYOFF_WORDS,
             "换算标记": self.checker.CONVERSION_MARKERS,
             "来源归属": self.checker.ATTRIBUTION_MARKERS,
+            "行业动态词": self.checker.INDUSTRY_MOVE_MARKERS,
+            "追述主语": self.checker.TRAILING_SOURCE_SUBJECTS,
+            "追述动词": self.checker.TRAILING_SOURCE_VERBS,
         }
         for label, terms in groups.items():
             for term in terms:
                 with self.subTest(group=label, term=term):
                     self.assertIn(term, self.revision)
+
+    def test_brand_limit_is_documented(self) -> None:
+        self.assertEqual(self.checker.BRAND_LIMIT, 5)
+        self.assertIn("不超过五次", self.revision)
 
     def test_number_checklist_is_manual(self) -> None:
         self.assertIn("数字核对清单", self.revision)
@@ -162,8 +169,9 @@ class RuleSyncTests(unittest.TestCase):
 class ReadmeTests(unittest.TestCase):
     @unittest.skipUnless(README.is_file(), "只在仓库布局下检查")
     def test_readme_passes_its_own_checker(self) -> None:
+        # README 会举例写出行业动态词，所以题目按行业话题处理，厂商和行业动态两项跳过。
         result = subprocess.run(
-            [sys.executable, "-I", str(CHECKER), str(README)],
+            [sys.executable, "-I", str(CHECKER), str(README), "--topic", "kepu-writing 技能说明，含行业规则举例"],
             capture_output=True,
             text=True,
             encoding="utf-8",

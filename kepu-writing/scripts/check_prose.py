@@ -365,6 +365,76 @@ QUANTITY_PATTERN = re.compile(
 
 RESEARCH_TRACE_MARKERS = ("翻了", "查了", "检索", "对了一遍", "核对了一遍", "找了一遍")
 
+# 0.3.0 新增。厂商和行业动态检查看题目，题目由 --topic 传入。
+BRAND_TERMS = (
+    "希捷",
+    "西部数据",
+    "东芝",
+    "三星",
+    "IBM",
+    "HGST",
+    "英特尔",
+    "美光",
+    "闪迪",
+    "金士顿",
+    "海力士",
+    "Backblaze",
+    "华为",
+    "小米",
+    "苹果",
+    "谷歌",
+    "微软",
+    "英伟达",
+    "特斯拉",
+    "比亚迪",
+    "台积电",
+    "阿斯麦",
+    "高通",
+    "联发科",
+)
+
+BRAND_LIMIT = 5
+
+INDUSTRY_MOVE_MARKERS = (
+    "出货",
+    "路线图",
+    "量产",
+    "供货",
+    "财报",
+    "认证",
+    "爬坡",
+    "发布会",
+    "新闻稿",
+    "批量供货",
+)
+
+TOPIC_SPECIFIC_WORDS = (
+    "路线",
+    "市场",
+    "竞争",
+    "格局",
+    "出货",
+    "量产",
+    "财报",
+    "发布",
+    "行业",
+    "厂商",
+    "公司",
+    "选型",
+    "选购",
+)
+
+TRAILING_SOURCE_SUBJECTS = ("这个数", "这个数字", "这个数据", "这个数值")
+TRAILING_SOURCE_VERBS = ("写在", "来自", "出自", "记在", "载于", "取自")
+
+TRAILING_SOURCE_PATTERN = re.compile(
+    "(?:"
+    + "|".join(re.escape(word) for word in TRAILING_SOURCE_SUBJECTS)
+    + ")(?:是)?(?:"
+    + "|".join(re.escape(word) for word in TRAILING_SOURCE_VERBS)
+    + ")"
+)
+
 @dataclass
 class Paragraph:
     position: int
@@ -687,6 +757,32 @@ def repeated_quantities(text: str, limit: int = 3):
     return [(token, count, first[token]) for token, count in counts.items() if count >= limit]
 
 
+
+def brand_mentions(text: str, skip: tuple[str, ...] = ()):
+    """正文里各厂商出现的次数和第一次出现的位置。题目里点名的厂商不数。"""
+
+    counts = collections.Counter()
+    first = {}
+    for brand in BRAND_TERMS:
+        if brand in skip:
+            continue
+        for match in re.finditer(re.escape(brand), text):
+            counts[brand] += 1
+            first.setdefault(brand, match.start())
+    return [(brand, count, first[brand]) for brand, count in counts.items()]
+
+
+def industry_move_sentences(text: str):
+    """行业动态句。"""
+
+    hits = []
+    for start, sentence in sentence_spans(text):
+        found = [term for _, term in non_overlapping_terms(sentence, INDUSTRY_MOVE_MARKERS)]
+        if found:
+            hits.append((start, sentence, found))
+    return hits
+
+
 def research_trace_before_heading(text: str):
     """检索痕迹出现在第一个小标题之前。"""
 
@@ -708,6 +804,11 @@ def read_text(path: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="检查中文成稿的硬禁令与模型化形状")
     parser.add_argument("path", help="Markdown 或文本文件路径。使用 - 从标准输入读取")
+    parser.add_argument(
+        "--topic",
+        default="",
+        help="题目或写作要求。题目是通用名词时，厂商和行业动态检查才判失败",
+    )
     args = parser.parse_args()
 
     try:
@@ -1039,6 +1140,44 @@ def main() -> int:
             f"“{marker}”。确认它没有挡在正文前面，定位之后最多一句。"
         )
 
+    trailing = list(TRAILING_SOURCE_PATTERN.finditer(unquoted))
+    for match in trailing:
+        failures.append(
+            f"追述来源，第 {line_number(text, match.start())} 行，"
+            f"“{excerpt(match.group(), 30)}”。正文不为单个数字补来源句，来源放文末。"
+        )
+
+    topic = args.topic.strip()
+    topic_brands = tuple(brand for brand in BRAND_TERMS if brand in topic)
+    topic_specific = bool(topic_brands) or any(word in topic for word in TOPIC_SPECIFIC_WORDS)
+    brands = brand_mentions(unquoted, skip=topic_brands)
+    moves = industry_move_sentences(unquoted)
+
+    if topic and not topic_specific:
+        for brand, count, position in brands:
+            if count > BRAND_LIMIT:
+                failures.append(
+                    f"厂商出现过多，第 {line_number(text, position)} 行，{brand} {count} 次，"
+                    f"超过 {BRAND_LIMIT} 次。题目是通用名词，厂商只做例子。"
+                )
+        for position, sentence, found in moves:
+            failures.append(
+                f"行业动态句，第 {line_number(text, position)} 行，"
+                f"“{excerpt(sentence, 44)}”。原理科普不写{'、'.join(dict.fromkeys(found))}。"
+            )
+    elif brands or moves:
+        reason = "没给题目" if not topic else "题目是具体对象或行业话题"
+        details = [f"{brand} {count} 次" for brand, count, _ in brands[:4]]
+        details += list(dict.fromkeys(term for _, _, found in moves for term in found))
+        warnings.append(
+            f"厂商和行业动态检查只做提醒（{reason}）。{'、'.join(details)}。"
+            "跑脚本时加 --topic 题目，题目是通用名词时这两项才判失败。"
+        )
+
+    if topic:
+        note = "具体对象或行业话题，厂商和行业动态检查跳过" if topic_specific else "通用名词，厂商和行业动态检查生效"
+        print(f"题目：{topic}（{note}）")
+
     print(f"汉字数 {total_han}")
     print(
         f"翻案句 {len(pivots)}，翻案腔变形 {len(semantic_pivots)}，"
@@ -1049,7 +1188,8 @@ def main() -> int:
         f"长前置成分 {len(left_branches)}，重定语句 {len(dense_de)}，"
         f"术语堆砌 {len(pileups)}，悬空类比 {len(analogies)}，裸公式 {len(formulas)}，"
         f"比较级堆叠 {len(comparatives)}，听感翻案 {len(hearings)}，"
-        f"一句多换算 {len(conversions)}，来源过密 {len(attributions)}"
+        f"一句多换算 {len(conversions)}，来源过密 {len(attributions)}，"
+        f"追述来源 {len(trailing)}，行业动态句 {len(moves)}"
     )
 
     if failures:

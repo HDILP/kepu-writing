@@ -21,9 +21,12 @@ def find_skill_dir() -> Path:
 CHECKER = find_skill_dir() / "scripts" / "check_prose.py"
 
 
-def run_checker(text: str) -> subprocess.CompletedProcess[str]:
+def run_checker(text: str, topic: str = "") -> subprocess.CompletedProcess[str]:
+    command = [sys.executable, str(CHECKER), "-"]
+    if topic:
+        command += ["--topic", topic]
     return subprocess.run(
-        [sys.executable, str(CHECKER), "-"],
+        command,
         input=text,
         text=True,
         capture_output=True,
@@ -192,6 +195,49 @@ class StructureAndRhythmTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("检索痕迹出现在第一个小标题之前", result.stdout)
+
+
+class TopicScopeTests(unittest.TestCase):
+    VENDOR_HEAVY = (
+        "希捷的盘片用铝合金。希捷的磁头浮在盘面上方。希捷的写磁头是电磁铁。"
+        "希捷的读磁头用隧穿磁阻。希捷的音圈电机带动摆臂。希捷的盘腔充氦气。\n"
+    )
+
+    def test_trailing_source_fails_without_topic(self) -> None:
+        result = run_checker(
+            "7200 转的盘，转半圈的时间是 4.16 毫秒，这个数写在希捷 Exos 系列的数据表里。\n"
+        )
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("追述来源，第", result.stdout)
+
+    def test_vendor_overload_fails_with_generic_topic(self) -> None:
+        result = run_checker(self.VENDOR_HEAVY, topic="机械硬盘的原理")
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("厂商出现过多，第", result.stdout)
+
+    def test_industry_move_fails_with_generic_topic(self) -> None:
+        result = run_checker(
+            "2026 年 3 月，希捷开始向两家大型云服务商批量出货容量 44TB 的机械硬盘。\n",
+            topic="机械硬盘的原理",
+        )
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("行业动态句，第", result.stdout)
+
+    def test_specific_topic_skips_vendor_checks(self) -> None:
+        result = run_checker(self.VENDOR_HEAVY, topic="希捷的机械硬盘")
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("厂商出现过多，第", result.stdout)
+        self.assertNotIn("行业动态句，第", result.stdout)
+
+    def test_missing_topic_downgrades_to_warning(self) -> None:
+        result = run_checker(self.VENDOR_HEAVY)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("只做提醒", result.stdout)
 
 
 if __name__ == "__main__":
